@@ -114,25 +114,32 @@ async function saspayCall(env, method, path, payload) {
 async function saspayCancel(env, sessionId) {
   try { await saspayCall(env, 'POST', `/checkout-sessions/${encodeURIComponent(sessionId)}/cancel/`, {}); } catch { /* best effort */ }
 }
-async function saspayCreate(env, { ref, amount, description, origin, kind }) {
-  const { ok, j } = await saspayCall(env, 'POST', '/checkout-sessions/', {
+function saspayErr(j, status) {
+  const pick = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? pick(v[0]) : v && typeof v === 'object' ? pick(Object.values(v)[0]) : '');
+  const m = pick(j && j.error && j.error.error && j.error.error.message) || pick(j && j.error && j.error.message) || pick(j && j.message) || pick(j && j.detail) || pick(j && j.error) || pick(j);
+  return `Paiement refusé par SasPay (${status})${m ? ' : ' + String(m).slice(0, 160) : ''}`;
+}
+async function saspayCreate(env, { ref, amount, description, origin, kind, customer }) {
+  const { ok, status, j } = await saspayCall(env, 'POST', '/checkout-sessions/', {
     amount: Number(amount).toFixed(2),
     currency: 'XOF',
     country: 'TG',
     description,
+    customer_email: customer.email,
+    customer_name: customer.name || 'Client DoktaNet',
     return_url: `${origin}/?pay=${encodeURIComponent(ref)}`,
     metadata: { ref, kind },
   });
   const d = j && (j.data || j);
   const url = d && (d.checkout_url || d.payment_url || d.url);
-  if (!ok || !url || !d.id) throw new HttpError(502, 'Paiement refusé par SasPay');
+  if (!ok || !url || !d.id) throw new HttpError(502, saspayErr(j, status));
   return { sessionId: String(d.id), checkoutUrl: String(url) };
 }
 // Confirmation directe auprès de SasPay : ne jamais créditer sur la seule foi d'un webhook ou d'un retour navigateur.
 async function saspayVerify(env, sessionId, expectedAmount) {
   try {
     const { ok, j } = await saspayCall(env, 'GET', `/checkout-sessions/${encodeURIComponent(sessionId)}/status/`);
-    const d = j && j.data;
+    const d = j && (j.data || j);
     if (!ok || !d) return 'pending';
     if (d.status === 'PAID' && d.transaction_status === 'SUCCESS') {
       if (d.amount != null && expectedAmount != null && Number(d.amount) < Number(expectedAmount)) return 'mismatch';
@@ -597,14 +604,19 @@ export async function onRequest({ request, env }) {
       const type = String(body.event || body.type || '');
       const d = body.data || {};
       const ref = String((d.metadata && d.metadata.ref) || '');
-      if (type === 'transaction.success' && ref) {
-        const [row] = await q(`select pay_session_id, amount::numeric a from appointments where payment_ref=$1
-          union all select pay_session_id, total::numeric from orders where payment_ref=$1`, [ref]);
-        if (!row) await auditSys(null, 'payment_orphan', 'payment', ref);
-        if (row && row.pay_session_id) {
-          const outcome = await saspayVerify(env, row.pay_session_id, row.a);
-          if (outcome === 'mismatch') await auditSys(null, 'payment_amount_mismatch', 'payment', ref);
-          else if (outcome === 'paid') { await settle(ref, 'paid', null); await auditSys(null, 'payment_paid', 'payment', ref); }
+      if (type === 'transaction.success') {
+        // La charge utile SasPay ne contient pas toujours nos métadonnées : sans ref, on revérifie les sessions récentes en attente.
+        const rows = ref
+          ? await q(`select payment_ref r, pay_session_id sid, amount::numeric a from appointments where payment_ref=$1
+              union all select payment_ref, pay_session_id, total::numeric from orders where payment_ref=$1`, [ref])
+          : await q(`select * from (select payment_ref r, pay_session_id sid, amount::numeric a, created_at c from appointments where payment_status='pending' and pay_session_id is not null
+              union all select payment_ref, pay_session_id, total::numeric, created_at from orders where payment_status='pending' and pay_session_id is not null) x order by c desc limit 15`);
+        if (!rows.length) await auditSys(null, 'payment_orphan', 'payment', ref || String(d.reference || d.id || ''));
+        for (const row of rows) {
+          if (!row.sid) continue;
+          const outcome = await saspayVerify(env, row.sid, row.a);
+          if (outcome === 'mismatch') await auditSys(null, 'payment_amount_mismatch', 'payment', row.r);
+          else if (outcome === 'paid') { await settle(row.r, 'paid', null); await auditSys(null, 'payment_paid', 'payment', row.r); }
         }
       }
       return json({ ok: true });
@@ -762,7 +774,7 @@ export async function onRequest({ request, env }) {
       const ref = crypto.randomUUID();
       if (saspayOn(env)) {
         if (a.pay_session_id && a.payment_status === 'pending') await saspayCancel(env, a.pay_session_id);
-        const sp = await saspayCreate(env, { ref, amount, description: 'Consultation DoktaNet', origin: url.origin, kind: 'appointment' });
+        const sp = await saspayCreate(env, { ref, amount, description: 'Consultation DoktaNet', origin: url.origin, kind: 'appointment', customer: { email: user.email, name: user.full_name } });
         await q(`update appointments set payment_status='pending', payment_ref=$2, amount=$3, pay_session_id=$4 where id=$1`, [a.id, ref, amount, sp.sessionId]);
         await audit('appointment_pay', 'appointment', a.id);
         return json({ ref, status: 'pending', checkout_url: sp.checkoutUrl });
@@ -928,7 +940,7 @@ export async function onRequest({ request, env }) {
       const ref = crypto.randomUUID();
       if (saspayOn(env)) {
         if (o.pay_session_id && o.payment_status === 'pending') await saspayCancel(env, o.pay_session_id);
-        const sp = await saspayCreate(env, { ref, amount: o.total, description: 'Commande pharmacie DoktaNet', origin: url.origin, kind: 'order' });
+        const sp = await saspayCreate(env, { ref, amount: o.total, description: 'Commande pharmacie DoktaNet', origin: url.origin, kind: 'order', customer: { email: user.email, name: user.full_name } });
         await q(`update orders set payment_status='pending', payment_ref=$2, pay_session_id=$3 where id=$1`, [o.id, ref, sp.sessionId]);
         await audit('order_pay', 'order', o.id);
         return json({ ref, status: 'pending', checkout_url: sp.checkoutUrl });

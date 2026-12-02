@@ -172,6 +172,7 @@ test('paiement SasPay : session, statut, webhook signé', async () => {
     assert.equal(r.data.checkout_url, 'https://pay.saspay.me/x');
     assert.equal(calls.at(-1).amount, '6000.00');
     assert.equal(calls.at(-1).metadata.ref, r.data.ref);
+    assert.ok(calls.at(-1).customer_email && calls.at(-1).customer_name);
     // statut : toujours en attente
     assert.equal((await live('GET', `/payments/${r.data.ref}/status`, { token: people.pat })).data.status, 'pending');
     // webhook sans signature : refusé
@@ -186,7 +187,10 @@ test('paiement SasPay : session, statut, webhook signé', async () => {
     assert.equal((await db.query('select payment_status from appointments where id=$1', [id])).rows[0].payment_status, 'pending');
     // SasPay confirme : payé
     sessStatus = 'PAID'; txStatus = 'SUCCESS';
-    assert.equal((await live('POST', '/payments/saspay/webhook', { headers: hdr, body: JSON.parse(raw) })).status, 200);
+    // charge utile réelle SasPay : sans métadonnées
+    const raw2 = JSON.stringify({ event: 'transaction.success', data: { id: 'tx-1', reference: 'TXN-1', status: 'SUCCESS' } });
+    const sig2 = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${raw2}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    assert.equal((await live('POST', '/payments/saspay/webhook', { headers: { ...hdr, 'x-webhook-signature': sig2 }, body: JSON.parse(raw2) })).status, 200);
     assert.equal((await db.query('select payment_status from appointments where id=$1', [id])).rows[0].payment_status, 'paid');
   } finally { globalThis.fetch = prev; }
 });

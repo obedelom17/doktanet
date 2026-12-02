@@ -100,6 +100,7 @@ Premier déploiement après cette version : un ancien service worker peut rester
 2. Webhooks : URL `https://doktanet.pages.dev/api/payments/saspay/webhook`, événement `transaction.success`. Copier le `signing_secret` (affiché une seule fois).
 3. Cloudflare Pages > Variables : `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `PAY_SANDBOX=0`.
 4. Tester avec un petit montant (min. 200 XOF) puis vérifier `payment_status = paid`.
+5. Si « Paiement refusé par SasPay (code) : message » s'affiche, le message vient de SasPay (clé sans portée PAYIN, KYC non validé, champ invalide).
 
 ## Emails et notifications
 - Notifications dans l'application : toujours actives (cloche en haut).
