@@ -395,12 +395,6 @@ class _DoctorsState extends State<_Doctors> {
               onPressed: () => setState(() => version++),
               icon: const Icon(Icons.search_rounded),
             ),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: showMap ? tr("Liste") : tr("Carte"),
-              onPressed: () => setState(() => showMap = !showMap),
-              icon: Icon(showMap ? Icons.view_list_rounded : Icons.map_outlined, color: cMid),
-            ),
           ]),
         ),
         Expanded(
