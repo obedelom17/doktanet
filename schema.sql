@@ -151,3 +151,5 @@ create index if not exists notifications_user_idx on notifications (user_id, id 
 create table if not exists password_resets (token_hash text primary key, user_id uuid not null references users(id) on delete cascade, expires_at timestamptz not null, used_at timestamptz);
 create table if not exists login_attempts (id bigserial primary key, ident text not null, created_at timestamptz not null default now());
 create index if not exists login_attempts_idx on login_attempts (ident, created_at);
+alter table appointments add column if not exists pay_session_id text;
+alter table orders add column if not exists pay_session_id text;

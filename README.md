@@ -5,7 +5,7 @@ Flutter Web + Cloudflare Pages Functions (API) + Neon (PostgreSQL) + Cloudflare 
 ## Mise en route
 1. Neon : `npm install`, `neon login`, `neon deploy`, `neon env pull` (écrit `.env.local`), puis `npm run db:setup` (schéma + données de test, comptes `*.doktanet.test`, mot de passe `Test1234!`). Sans données de test : `npm run db:schema`. Base déjà créée : `migration_chat.sql` puis `migration_final.sql`.
 2. R2 : optionnel (voir docs/INSTALLATION.md). Sans bloc `[[r2_buckets]]` dans `wrangler.toml`, tout fonctionne.
-3. Pages : créer le projet `doktanet`. Variables (secrets) : `DATABASE_URL`, `JWT_SECRET`, `DATA_KEY`, `CRON_SECRET`, `RESEND_API_KEY`, `MAIL_FROM`, `PAYGATE_TOKEN`, `REQUIRE_PAYMENT`, `COMMISSION_PCT`, `PAY_SANDBOX` (`1` en test), `PAY_WEBHOOK_SECRET`, `DAILY_API_KEY` (optionnel), `REQUIRE_2FA` (`1` = 2FA obligatoire médecins/admin), `GROQ_API_KEY`, `GROQ_MODEL` (défaut `openai/gpt-oss-20b`). Lier le bucket R2 au binding `RX_BUCKET`.
+3. Pages : créer le projet `doktanet`. Variables (secrets) : `DATABASE_URL`, `JWT_SECRET`, `DATA_KEY`, `CRON_SECRET`, `RESEND_API_KEY`, `MAIL_FROM`, `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `PAYGATE_TOKEN`, `REQUIRE_PAYMENT`, `COMMISSION_PCT`, `PAY_SANDBOX` (`1` en test), `PAY_WEBHOOK_SECRET`, `DAILY_API_KEY` (optionnel), `REQUIRE_2FA` (`1` = 2FA obligatoire médecins/admin), `GROQ_API_KEY`, `GROQ_MODEL` (défaut `openai/gpt-oss-20b`). Lier le bucket R2 au binding `RX_BUCKET`.
 4. GitHub : secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Push sur `main` : build Flutter + déploiement automatique.
 5. Admin : créer un compte patient, puis dans Neon : `update users set role='admin', status='active' where email='VOTRE_EMAIL';`
 
@@ -30,7 +30,7 @@ Triage : niveau d'urgence, pistes (hypothèses), jamais de diagnostic ni de dose
 - Médecin / Pharmacien : statut "pending" jusqu'à validation par l'admin.
 
 ## Limites connues
-- Paiement : mode sandbox par défaut. Pour le réel, PayGate Global est branché (`PAYGATE_TOKEN`, `PAY_SANDBOX=0`, webhook vérifié auprès de l'opérateur) mais **non testé contre le service réel** : voir docs/INSTALLATION.md section 8.
+- Paiement : SasPay (checkout hébergé T-Money/Flooz/carte) dès que `SASPAY_API_KEY` est défini et `PAY_SANDBOX=0`. Webhook : `POST /api/payments/saspay/webhook` (signature HMAC vérifiée, statut revérifié auprès de SasPay). Mode sandbox par défaut. Pour le réel, PayGate Global est branché (`PAYGATE_TOKEN`, `PAY_SANDBOX=0`, webhook vérifié auprès de l'opérateur) mais **non testé contre le service réel** : voir docs/INSTALLATION.md section 8.
 - Vidéo : Jitsi (sans clé) ou Daily.co (si `DAILY_API_KEY`), ouverte dans un nouvel onglet.
 - Hors-ligne : lecture seulement. Les actions (réserver, payer, écrire) demandent une connexion ; elles échouent avec un message clair, rien n'est mis en file d'attente.
 - Notifications : dans l'application et par email. Pas de notification push native du navigateur.

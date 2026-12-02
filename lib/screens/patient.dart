@@ -302,41 +302,7 @@ class _OrderCard extends StatelessWidget {
   final int i;
   const _OrderCard(this.o, this.reload, this.i);
 
-  Future<void> _pay(BuildContext context) async {
-    final phone = TextEditingController();
-    String provider = 'T-Money';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => StatefulBuilder(
-        builder: (d, setS) => AlertDialog(
-          title: Text(tr("Payer {t} FCFA", {'t': o['total']})),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-              value: provider,
-              decoration: InputDecoration(labelText: tr("Opérateur")),
-              items: const [
-                DropdownMenuItem(value: 'T-Money', child: Text('T-Money')),
-                DropdownMenuItem(value: 'Flooz', child: Text('Flooz')),
-              ],
-              onChanged: (v) => setS(() => provider = v ?? 'T-Money'),
-            ),
-            const SizedBox(height: 12),
-            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr("Numéro mobile money"))),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr("Annuler"))),
-            ElevatedButton(onPressed: () => Navigator.pop(d, true), child: Text(tr("Payer"))),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !context.mounted) return;
-    await guard(context, () async {
-      final r = await Api.post('/orders/${o['id']}/pay', {'phone': phone.text.trim(), 'provider': provider});
-      if (context.mounted) toast(context, r['status'] == 'paid' ? tr("Paiement confirmé") : tr("Paiement en attente de confirmation"));
-      reload();
-    });
-  }
+  Future<void> _pay(BuildContext context) => payMobileMoney(context, path: '/orders/${o['id']}/pay', amount: o['total'], reload: reload);
 
   @override
   Widget build(BuildContext context) => AppCard(

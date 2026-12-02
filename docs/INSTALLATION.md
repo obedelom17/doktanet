@@ -92,3 +92,9 @@ Alternative sans API : garder `PAY_WEBHOOK_SECRET` et faire appeler le webhook p
 - `--pwa-strategy=none` : le service worker Flutter est remplacé par `web/doktanet_sw.js` (mode hors-ligne). Une nouvelle version s'applique au 2e chargement.
 - `--no-web-resources-cdn` : CanvasKit est servi par votre domaine (donc mis en cache pour le hors-ligne) au lieu du CDN de Google.
 Premier déploiement après cette version : un ancien service worker peut rester actif quelques secondes ; un rechargement suffit.
+
+## Paiement SasPay
+1. app.saspay.me > Développeur : créer une clé `sk_live_...` (portée PAYIN ou BOTH).
+2. Webhooks : URL `https://doktanet.pages.dev/api/payments/saspay/webhook`, événement `transaction.success`. Copier le `signing_secret` (affiché une seule fois).
+3. Cloudflare Pages > Variables : `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `PAY_SANDBOX=0`.
+4. Tester avec un petit montant (min. 200 XOF) puis vérifier `payment_status = paid`.

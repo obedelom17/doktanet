@@ -152,6 +152,45 @@ test('paiement hors sandbox : 503 sans fournisseur, PayGate simulé, webhook vé
   } finally { globalThis.fetch = prev; }
 });
 
+test('paiement SasPay : session, statut, webhook signé', async () => {
+  const id = (await db.query(`insert into appointments(patient_id,doctor_id,starts_at,amount) values($1,$2,now() + interval '11 days',6000) returning id`, [people.patId, people.docId])).rows[0].id;
+  const prev = globalThis.fetch;
+  const calls = [];
+  let sessStatus = 'PENDING', txStatus = 'PENDING';
+  globalThis.fetch = async (u, o) => {
+    const url = String(u);
+    if (url.includes('api.saspay.me') && o?.method === 'POST') { calls.push(JSON.parse(o.body)); return new Response(JSON.stringify({ success: true, data: { id: 'sess-1', checkout_url: 'https://pay.saspay.me/x' } }), { status: 201 }); }
+    if (url.includes('api.saspay.me') && url.includes('/status/')) return new Response(JSON.stringify({ success: true, data: { status: sessStatus, transaction_status: txStatus } }), { status: 200 });
+    return prev(u, o);
+  };
+  try {
+    const env2 = { ...env, PAY_SANDBOX: '0', SASPAY_API_KEY: 'sk_live_x', SASPAY_WEBHOOK_SECRET: 'whs' };
+    const live = makeClient(await loadApi(), env2);
+    assert.equal((await live('GET', '/payments/config')).data.saspay, true);
+    const r = await live('POST', `/appointments/${id}/pay`, { token: people.pat, body: {} });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.checkout_url, 'https://pay.saspay.me/x');
+    assert.equal(calls.at(-1).amount, '6000.00');
+    assert.equal(calls.at(-1).metadata.ref, r.data.ref);
+    // statut : toujours en attente
+    assert.equal((await live('GET', `/payments/${r.data.ref}/status`, { token: people.pat })).data.status, 'pending');
+    // webhook sans signature : refusé
+    const raw = JSON.stringify({ event: 'transaction.success', data: { metadata: { ref: r.data.ref } } });
+    assert.equal((await live('POST', '/payments/saspay/webhook', { body: JSON.parse(raw) })).status, 403);
+    // webhook signé mais SasPay dit PENDING : rien ne change
+    const ts = String(Math.floor(Date.now() / 1000));
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('whs'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}.${raw}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const hdr = { 'x-webhook-timestamp': ts, 'x-webhook-signature': sig, 'content-type': 'application/json' };
+    assert.equal((await live('POST', '/payments/saspay/webhook', { headers: hdr, body: JSON.parse(raw) })).status, 200);
+    assert.equal((await db.query('select payment_status from appointments where id=$1', [id])).rows[0].payment_status, 'pending');
+    // SasPay confirme : payé
+    sessStatus = 'PAID'; txStatus = 'SUCCESS';
+    assert.equal((await live('POST', '/payments/saspay/webhook', { headers: hdr, body: JSON.parse(raw) })).status, 200);
+    assert.equal((await db.query('select payment_status from appointments where id=$1', [id])).rows[0].payment_status, 'paid');
+  } finally { globalThis.fetch = prev; }
+});
+
 test('webhook : secret invalide 403, montant incohérent 400, succès idempotent', async () => {
   await db.query(`insert into appointments(patient_id,doctor_id,starts_at,amount,payment_status,payment_ref) values($1,$2,now() + interval '3 days',5000,'pending','ref-123')`, [people.patId, people.docId]);
   const noKey = await makeClient(await loadApi(), { ...env, PAYGATE_TOKEN: undefined })('POST', '/payments/webhook', { body: { ref: 'ref-123', status: 'success', secret: 'mauvais' } });

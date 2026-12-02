@@ -15,7 +15,11 @@ DATA_KEY=changez-moi-chaine-aleatoire-longue
 # Emails (réinitialisation de mot de passe, notifications) via Resend : https://resend.com
 # RESEND_API_KEY=re_xxx
 # MAIL_FROM=DoktaNet <no-reply@votre-domaine.tg>
-# Paiement mobile money réel (PayGate Global). PAY_SANDBOX=0 pour l'activer.
+# Paiement réel SasPay (app.saspay.me > Développeur) : PAY_SANDBOX=0 + clé ci-dessous.
+# SASPAY_API_KEY=sk_live_xxx
+# SASPAY_WEBHOOK_SECRET=signing_secret_du_webhook
+# Webhook à créer dans SasPay : https://doktanet.pages.dev/api/payments/saspay/webhook (événement transaction.success)
+# Alternative PayGate Global (utilisée seulement si SASPAY_API_KEY est absent). PAY_SANDBOX=0 pour l'activer.
 # PAYGATE_TOKEN=votre_jeton_paygate
 # Rappels de rendez-vous : même valeur dans le secret GitHub CRON_SECRET
 CRON_SECRET=changez-moi

@@ -58,6 +58,58 @@ async function verifyPayment(env, ref) {
   } catch { /* pending */ }
   return 'pending';
 }
+
+// ---------- Paiement SasPay (checkout hébergé : T-Money, Flooz, carte) ----------
+const saspayBase = (env) => (env.SASPAY_BASE_URL || 'https://api.saspay.me/api/v1').replace(/\/+$/, '');
+const saspayOn = (env) => env.PAY_SANDBOX !== '1' && !!env.SASPAY_API_KEY;
+async function saspayCall(env, method, path, payload) {
+  const r = await fetch(`${saspayBase(env)}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.SASPAY_API_KEY}` },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  let j = null;
+  try { j = await r.json(); } catch { j = null; }
+  return { ok: r.ok && j && j.success !== false, status: r.status, j };
+}
+async function saspayCreate(env, { ref, amount, description, origin, kind }) {
+  const { ok, j } = await saspayCall(env, 'POST', '/checkout-sessions/', {
+    amount: Number(amount).toFixed(2),
+    currency: 'XOF',
+    country: 'TG',
+    description,
+    return_url: `${origin}/?pay=${encodeURIComponent(ref)}`,
+    metadata: { ref, kind },
+  });
+  const d = j && (j.data || j);
+  const url = d && (d.checkout_url || d.payment_url || d.url);
+  if (!ok || !url || !d.id) throw new HttpError(502, 'Paiement refusé par SasPay');
+  return { sessionId: String(d.id), checkoutUrl: String(url) };
+}
+// Confirmation directe auprès de SasPay : ne jamais créditer sur la seule foi d'un webhook ou d'un retour navigateur.
+async function saspayVerify(env, sessionId, expectedAmount) {
+  try {
+    const { ok, j } = await saspayCall(env, 'GET', `/checkout-sessions/${encodeURIComponent(sessionId)}/status/`);
+    const d = j && j.data;
+    if (!ok || !d) return 'pending';
+    if (d.status === 'PAID' && d.transaction_status === 'SUCCESS') {
+      if (d.amount != null && expectedAmount != null && Number(d.amount) < Number(expectedAmount)) return 'mismatch';
+      return 'paid';
+    }
+    if (d.status === 'EXPIRED' || d.status === 'CANCELLED' || d.transaction_status === 'FAILED' || d.transaction_status === 'CANCELLED') return 'failed';
+  } catch { /* pending */ }
+  return 'pending';
+}
+// Signature webhook : HMAC-SHA256 hex de `${timestamp}.${corps brut}`, tolérance 5 min.
+async function saspaySigOk(env, request, raw) {
+  const secret = env.SASPAY_WEBHOOK_SECRET;
+  const sig = request.headers.get('x-webhook-signature') || '';
+  const ts = request.headers.get('x-webhook-timestamp') || '';
+  if (!secret || !sig || !ts) return false;
+  if (!(Math.abs(Date.now() / 1000 - Number(ts)) <= 300)) return false;
+  const mac = hex(await crypto.subtle.sign('HMAC', await hkey(secret), enc.encode(`${ts}.${raw}`)));
+  return timingSafeEq(mac, sig.toLowerCase());
+}
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json' } });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -176,6 +228,13 @@ export async function onRequest({ request, env }) {
     await q('alter table users add column if not exists avatar_v bigint not null default 0');
     avatarReady = true;
   };
+  let paySessReady = false;
+  const ensurePaySession = async () => {
+    if (paySessReady) return;
+    await q('alter table appointments add column if not exists pay_session_id text');
+    await q('alter table orders add column if not exists pay_session_id text');
+    paySessReady = true;
+  };
   const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
   const saveAvatar = async (uid, img) => {
     if (typeof img !== 'string' || !AVATAR_RE.test(img)) throw new HttpError(400, 'Image invalide (JPG, PNG ou WebP)');
@@ -185,7 +244,8 @@ export async function onRequest({ request, env }) {
   const UNREAD = `(select count(*)::int from appointment_messages m where m.appointment_id=a.id and m.sender_id<>$1
     and m.id > coalesce((select r.last_id from appointment_reads r where r.appointment_id=a.id and r.user_id=$1),0)) unread`;
   let body = {};
-  if (m !== 'GET' && m !== 'HEAD') { try { body = await request.json(); } catch { body = {}; } }
+  let rawBody = '';
+  if (m !== 'GET' && m !== 'HEAD') { try { rawBody = await request.text(); body = rawBody ? JSON.parse(rawBody) : {}; } catch { body = {}; } }
 
   const route = (method, pattern) => {
     if (m !== method) return null;
@@ -479,6 +539,40 @@ export async function onRequest({ request, env }) {
       if (!r) return json({ valid: false });
       return json({ valid: (await rxSign(env, r)) === r.signature, doctor: r.doctor_name, date: r.created_at });
     }
+    if (route('GET', '/payments/config')) return json({ saspay: saspayOn(env) });
+    if (route('POST', '/payments/saspay/webhook')) {
+      if (!(await saspaySigOk(env, request, rawBody))) throw new HttpError(403, 'Signature invalide');
+      await ensurePaySession();
+      const type = String(body.event || body.type || '');
+      const d = body.data || {};
+      const ref = String((d.metadata && d.metadata.ref) || '');
+      if (type === 'transaction.success' && ref) {
+        const [row] = await q(`select pay_session_id, amount::numeric a from appointments where payment_ref=$1
+          union all select pay_session_id, total::numeric from orders where payment_ref=$1`, [ref]);
+        if (row && row.pay_session_id) {
+          const outcome = await saspayVerify(env, row.pay_session_id, row.a);
+          if (outcome === 'mismatch') await auditSys(null, 'payment_amount_mismatch', 'payment', ref);
+          else if (outcome === 'paid') { await settle(ref, 'paid', null); await auditSys(null, 'payment_paid', 'payment', ref); }
+        }
+      }
+      return json({ ok: true });
+    }
+    if ((p = route('GET', '/payments/:ref/status'))) {
+      authed();
+      await ensurePaySession();
+      const [row] = await q(`select 'a' k, id, patient_id, payment_status, pay_session_id, amount::numeric a from appointments where payment_ref=$1
+        union all select 'o', id, patient_id, payment_status, pay_session_id, total::numeric from orders where payment_ref=$1`, [p.ref]);
+      if (!row || row.patient_id !== user.id) throw new HttpError(404, 'Introuvable');
+      let status = row.payment_status;
+      if (status === 'pending' && row.pay_session_id && env.SASPAY_API_KEY) {
+        const outcome = await saspayVerify(env, row.pay_session_id, row.a);
+        if (outcome === 'paid' || outcome === 'failed') {
+          await settle(p.ref, outcome, null);
+          status = outcome === 'paid' ? 'paid' : 'unpaid';
+        }
+      }
+      return json({ status });
+    }
     if (route('POST', '/payments/webhook')) {
       const given = request.headers.get('x-webhook-secret') || body.secret;
       const ref = String(body.ref || body.identifier || '');
@@ -609,10 +703,17 @@ export async function onRequest({ request, env }) {
       if (!a) throw new HttpError(404, 'Introuvable');
       if (a.status === 'cancelled') throw new HttpError(400, 'Rendez-vous annulé');
       if (a.payment_status === 'paid') throw new HttpError(400, 'Déjà payé');
-      if (!validPhone(body.phone)) throw new HttpError(400, 'Numéro invalide');
+      if (!saspayOn(env) && !validPhone(body.phone)) throw new HttpError(400, 'Numéro invalide');
       const [df] = await q('select fee from doctor_profiles where user_id=$1', [a.doctor_id]);
       const amount = a.amount ?? df.fee;
       const ref = crypto.randomUUID();
+      if (saspayOn(env)) {
+        await ensurePaySession();
+        const sp = await saspayCreate(env, { ref, amount, description: 'Consultation DoktaNet', origin: url.origin, kind: 'appointment' });
+        await q(`update appointments set payment_status='pending', payment_ref=$2, amount=$3, pay_session_id=$4 where id=$1`, [a.id, ref, amount, sp.sessionId]);
+        await audit('appointment_pay', 'appointment', a.id);
+        return json({ ref, status: 'pending', checkout_url: sp.checkoutUrl });
+      }
       const status = await startPayment(env, { ref, amount, phone: body.phone, provider: body.provider, description: 'Consultation DoktaNet' });
       await q('update appointments set payment_status=$2, payment_ref=$3, amount=$4 where id=$1', [a.id, status, ref, amount]);
       await audit('appointment_pay', 'appointment', a.id);
@@ -769,8 +870,15 @@ export async function onRequest({ request, env }) {
       const [o] = await q('select * from orders where id=$1 and patient_id=$2', [p.id, user.id]);
       if (!o) throw new HttpError(404, 'Introuvable');
       if (o.payment_status === 'paid') throw new HttpError(400, 'Déjà payé');
-      if (!/^\+?\d{8,15}$/.test(String(body.phone || '').replace(/\s/g, ''))) throw new HttpError(400, 'Numéro invalide');
+      if (!saspayOn(env) && !/^\+?\d{8,15}$/.test(String(body.phone || '').replace(/\s/g, ''))) throw new HttpError(400, 'Numéro invalide');
       const ref = crypto.randomUUID();
+      if (saspayOn(env)) {
+        await ensurePaySession();
+        const sp = await saspayCreate(env, { ref, amount: o.total, description: 'Commande pharmacie DoktaNet', origin: url.origin, kind: 'order' });
+        await q(`update orders set payment_status='pending', payment_ref=$2, pay_session_id=$3 where id=$1`, [o.id, ref, sp.sessionId]);
+        await audit('order_pay', 'order', o.id);
+        return json({ ref, status: 'pending', checkout_url: sp.checkoutUrl });
+      }
       const status = await startPayment(env, { ref, amount: o.total, phone: body.phone, provider: body.provider, description: 'Commande pharmacie DoktaNet' });
       await q('update orders set payment_status=$2, payment_ref=$3 where id=$1', [o.id, status, ref]);
       await audit('order_pay', 'order', o.id);
