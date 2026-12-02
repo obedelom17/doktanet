@@ -191,6 +191,43 @@ test('paiement SasPay : session, statut, webhook signé', async () => {
   } finally { globalThis.fetch = prev; }
 });
 
+test('emails : préférence facultative, annonce admin groupée', async () => {
+  const prev = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (u, o) => {
+    if (String(u).includes('api.resend.com/emails/batch')) { sent.push(...JSON.parse(o.body)); return new Response('[]', { status: 200 }); }
+    if (String(u).includes('api.resend.com/emails')) { sent.push(JSON.parse(o.body)); return new Response('{}', { status: 200 }); }
+    return prev(u, o);
+  };
+  try {
+    const c = makeClient(await loadApi(), { ...env, RESEND_API_KEY: 're_x', MAIL_FROM: 'DoktaNet <no-reply@x.tg>' });
+    assert.equal((await c('GET', '/me/mail-prefs', { token: people.pat })).data.email_optional, true);
+    assert.equal((await c('PUT', '/me/mail-prefs', { token: people.pat, body: { email_optional: false } })).status, 200);
+    assert.equal((await c('GET', '/me/mail-prefs', { token: people.pat })).data.email_optional, false);
+    assert.equal((await c('POST', '/admin/broadcast', { token: people.pat, body: { title: 'a', text: 'b' } })).status, 403);
+    assert.equal((await c('POST', '/admin/broadcast', { token: people.adm, body: { title: '', text: '' } })).status, 400);
+    const r = await c('POST', '/admin/broadcast', { token: people.adm, body: { role: 'patient', title: 'Maintenance', text: 'Dimanche 2h' } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.ok(r.data.notified >= 1);
+    await c('PUT', '/me/mail-prefs', { token: people.pat, body: { email_optional: true } });
+  } finally { globalThis.fetch = prev; }
+});
+
+test('email : relais Apps Script quand Resend est absent', async () => {
+  const prev = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (u, o) => {
+    if (String(u).includes('script.google.com')) { calls.push(JSON.parse(o.body)); return new Response(JSON.stringify({ ok: true, sent: 1 }), { status: 200 }); }
+    return prev(u, o);
+  };
+  try {
+    const c = makeClient(await loadApi(), { ...env, MAIL_RELAY_URL: 'https://script.google.com/macros/s/x/exec', MAIL_RELAY_SECRET: 'sec' });
+    const r = await c('POST', '/admin/broadcast', { token: people.adm, body: { role: 'patient', title: 'Info', text: 'Bonjour' } });
+    assert.equal(r.status, 200);
+    assert.ok(calls.length >= 1 && calls[0].secret === 'sec' && calls[0].mails.length >= 1);
+  } finally { globalThis.fetch = prev; }
+});
+
 test('webhook : secret invalide 403, montant incohérent 400, succès idempotent', async () => {
   await db.query(`insert into appointments(patient_id,doctor_id,starts_at,amount,payment_status,payment_ref) values($1,$2,now() + interval '3 days',5000,'pending','ref-123')`, [people.patId, people.docId]);
   const noKey = await makeClient(await loadApi(), { ...env, PAYGATE_TOKEN: undefined })('POST', '/payments/webhook', { body: { ref: 'ref-123', status: 'success', secret: 'mauvais' } });

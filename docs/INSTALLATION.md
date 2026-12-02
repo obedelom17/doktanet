@@ -100,3 +100,11 @@ Premier déploiement après cette version : un ancien service worker peut rester
 2. Webhooks : URL `https://doktanet.pages.dev/api/payments/saspay/webhook`, événement `transaction.success`. Copier le `signing_secret` (affiché une seule fois).
 3. Cloudflare Pages > Variables : `SASPAY_API_KEY`, `SASPAY_WEBHOOK_SECRET`, `PAY_SANDBOX=0`.
 4. Tester avec un petit montant (min. 200 XOF) puis vérifier `payment_status = paid`.
+
+## Emails et notifications
+- Notifications dans l'application : toujours actives (cloche en haut).
+- Emails sans domaine ni budget : voir `docs/EMAIL_GRATUIT.md` (relais Google Apps Script, ~100 emails/jour).
+- Emails avec domaine : créer un compte sur resend.com, **vérifier votre domaine** (obligatoire pour écrire à d'autres adresses que la vôtre), puis variables Cloudflare : `RESEND_API_KEY`, `MAIL_FROM` (ex. `DoktaNet <no-reply@votre-domaine.tg>`). Sans domaine propre, `doktanet.pages.dev` ne permet pas d'envoyer.
+- Événements envoyés : bienvenue, rendez-vous créé/annulé/reprogrammé, paiement, ordonnance, commande prête, compte validé/refusé, remboursement, rappel 24 h, réinitialisation du mot de passe. Facultatifs (désactivables par l'utilisateur dans Mon compte) : nouveau message, nouvel avis, annonces.
+- Rappels automatiques : secrets GitHub `APP_URL` (ex. `https://doktanet.pages.dev`) et `CRON_SECRET` (même valeur que dans Cloudflare). Exécution toutes les 30 min.
+- Annonces : onglet Administration > Annonces (tous, patients, médecins ou pharmacies).

@@ -12,16 +12,55 @@ const V2_SQL = ["alter table users add column if not exists token_version int no
 let v2Ready = false;
 const fmtD = (iso) => new Date(iso).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 
-async function sendMail(env, to, subject, html) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !to) return false;
+// Deux modes d'envoi : Resend (domaine vérifié) ou relais Google Apps Script (gratuit, sans domaine, ~100 emails/jour).
+const mailOn = (env) => !!((env.RESEND_API_KEY && env.MAIL_FROM) || (env.MAIL_RELAY_URL && env.MAIL_RELAY_SECRET));
+async function relayMail(env, mails) {
   try {
-    const r = await fetch('https://api.resend.com/emails', {
+    const r = await fetch(env.MAIL_RELAY_URL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.RESEND_API_KEY}` },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, html }),
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ secret: env.MAIL_RELAY_SECRET, mails }),
     });
-    return r.ok;
-  } catch { return false; }
+    const j = await r.json().catch(() => null);
+    return j && j.ok ? Number(j.sent) || 0 : 0;
+  } catch { return 0; }
+}
+async function sendMail(env, to, subject, html) {
+  if (!to) return false;
+  if (env.RESEND_API_KEY && env.MAIL_FROM) {
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${env.RESEND_API_KEY}` },
+        body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, html }),
+      });
+      return r.ok;
+    } catch { return false; }
+  }
+  if (env.MAIL_RELAY_URL && env.MAIL_RELAY_SECRET) return (await relayMail(env, [{ to, subject, html }])) > 0;
+  return false;
+}
+
+const mailHtml = (title, text, origin) => `<div style="font-family:Arial,sans-serif;background:#f1f6f8;padding:24px"><div style="max-width:520px;margin:auto;background:#fff;border-radius:14px;padding:28px">
+<div style="font-size:20px;font-weight:800;color:#0b3c49">DoktaNet</div><h2 style="color:#0b3c49;margin:18px 0 8px">${esc(title)}</h2>
+<p style="color:#33495a;line-height:1.55;white-space:pre-line">${esc(text)}</p>
+<p style="margin-top:22px"><a href="${esc(origin)}" style="background:#0e7c8f;color:#fff;text-decoration:none;padding:11px 20px;border-radius:10px;font-weight:700">Ouvrir DoktaNet</a></p>
+<p style="color:#8a99a5;font-size:12px;margin-top:24px">Vous pouvez désactiver les emails facultatifs dans Mon compte.</p></div></div>`;
+// Envoi groupé Resend (100 destinataires max par appel)
+async function sendMailBatch(env, items) {
+  if (!items.length) return 0;
+  if (env.RESEND_API_KEY && env.MAIL_FROM) {
+    try {
+      const r = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${env.RESEND_API_KEY}` },
+        body: JSON.stringify(items.map((i) => ({ from: env.MAIL_FROM, to: [i.to], subject: i.subject, html: i.html }))),
+      });
+      return r.ok ? items.length : 0;
+    } catch { return 0; }
+  }
+  if (env.MAIL_RELAY_URL && env.MAIL_RELAY_SECRET) return relayMail(env, items);
+  return 0;
 }
 
 // ---------- Paiement mobile money (PayGate Global : T-Money / Flooz) ----------
@@ -278,12 +317,20 @@ export async function onRequest({ request, env }) {
   const authed = () => { if (!user) throw new HttpError(401, 'Non connecté'); };
   const auditSys = (uid, action, type, id) => q('insert into audit_logs(user_id,action,target_type,target_id) values($1,$2,$3,$4)', [uid || null, action, type || null, id == null ? null : String(id)]);
   const audit = (action, type, id) => auditSys(user.id, action, type, id);
-  const notify = async (uid, title, text = '') => {
+  let mailPrefReady = false;
+  const ensureMailPrefs = async () => {
+    if (mailPrefReady) return;
+    await q('alter table users add column if not exists email_optional boolean not null default true');
+    mailPrefReady = true;
+  };
+  // optional = true : email facultatif, respecte le choix de l'utilisateur (la notification dans l'app reste créée).
+  const notify = async (uid, title, text = '', optional = false) => {
     try {
       await q('insert into notifications(user_id,title,body) values($1,$2,$3)', [uid, title, text]);
-      if (env.RESEND_API_KEY) {
-        const [u] = await q(`select email from users where id=$1 and status<>'deleted'`, [uid]);
-        if (u) await sendMail(env, u.email, `DoktaNet - ${title}`, `<p><b>${esc(title)}</b></p><p>${esc(text)}</p><p><a href="${esc(url.origin)}">Ouvrir DoktaNet</a></p>`);
+      if (mailOn(env)) {
+        await ensureMailPrefs();
+        const [u] = await q(`select email, email_optional from users where id=$1 and status<>'deleted'`, [uid]);
+        if (u && (!optional || u.email_optional)) await sendMail(env, u.email, `DoktaNet - ${title}`, mailHtml(title, text, url.origin));
       }
     } catch (_) { /* une notification ne doit jamais bloquer l'action */ }
   };
@@ -467,6 +514,7 @@ export async function onRequest({ request, env }) {
       const [u] = await q('insert into users(email,phone,password_hash,role,full_name,status,consent_at,consent_version) values(lower($1),$2,$3,$4,$5,$6,now(),$7) returning id',
         [email, phone || null, await hashPassword(password), role, full_name, role === 'patient' ? 'active' : 'pending', CONSENT_VERSION]);
       await auditSys(u.id, 'register', 'user', u.id);
+      await notify(u.id, 'Bienvenue sur DoktaNet', role === 'patient' ? 'Votre compte est actif. Vous pouvez prendre rendez-vous avec un médecin.' : 'Votre demande est en cours de validation par notre équipe. Vous serez prévenu(e) par email.');
       if (role === 'patient') await q('insert into patient_profiles(user_id) values($1)', [u.id]);
       if (role === 'doctor') await q('insert into doctor_profiles(user_id,order_number,specialty,city,fee) values($1,$2,$3,$4,$5)',
         [u.id, body.order_number, body.specialty || 'Médecine générale', body.city || null, Number(body.fee) || 5000]);
@@ -500,7 +548,7 @@ export async function onRequest({ request, env }) {
     if (route('POST', '/auth/forgot')) {
       if (limited(await attempts(`f:${ip}`, 60), 5)) throw new HttpError(429, 'Trop de demandes : réessayez plus tard');
       await noteAttempt(`f:${ip}`);
-      if (!env.RESEND_API_KEY || !env.MAIL_FROM) throw new HttpError(503, "Envoi d'email non configuré : contactez l'administrateur");
+      if (!mailOn(env)) throw new HttpError(503, "Envoi d'email non configuré : contactez l'administrateur");
       const [fu] = await q(`select id,email from users where lower(email)=$1 and status<>'deleted'`, [String(body.email || '').trim().toLowerCase()]);
       if (fu) {
         const tok = randToken(32);
@@ -736,7 +784,7 @@ export async function onRequest({ request, env }) {
         await q('insert into reviews(appointment_id,doctor_id,patient_id,rating,comment) values($1,$2,$3,$4,$5)',
           [a.id, a.doctor_id, user.id, rating, String(body.comment || '').trim().slice(0, 500) || null]);
       } catch (e) { if (e.code === '23505') throw new HttpError(409, 'Déjà évalué'); throw e; }
-      await notify(a.doctor_id, 'Nouvel avis', `${rating}/5`);
+      await notify(a.doctor_id, 'Nouvel avis', `${rating}/5`, true);
       return json({ ok: true });
     }
     if ((p = route('GET', '/doctors/:id/reviews'))) {
@@ -985,7 +1033,7 @@ export async function onRequest({ request, env }) {
       const text = String(body.content || '').trim().slice(0, 1000);
       if (!text) throw new HttpError(400, 'Message vide');
       await q('insert into appointment_messages(appointment_id,sender_id,content) values($1,$2,$3)', [p.id, user.id, await encData(env.DATA_KEY, text)]);
-      await notify(a.patient_id === user.id ? a.doctor_id : a.patient_id, 'Nouveau message', `${user.full_name} vous a écrit.`);
+      await notify(a.patient_id === user.id ? a.doctor_id : a.patient_id, 'Nouveau message', `${user.full_name} vous a écrit.`, true);
       return json({ ok: true });
     }
     if (route('POST', '/me/2fa/setup')) {
@@ -1196,6 +1244,33 @@ export async function onRequest({ request, env }) {
       need('admin');
       return json(await q(`select a.id, a.action, a.target_type, a.target_id, a.created_at, u.full_name, u.role
         from audit_logs a left join users u on u.id=a.user_id order by a.id desc limit 100`));
+    }
+
+    if (route('GET', '/me/mail-prefs')) {
+      authed(); await ensureMailPrefs();
+      const [r] = await q('select email_optional from users where id=$1', [user.id]);
+      return json({ email_optional: r.email_optional });
+    }
+    if (route('PUT', '/me/mail-prefs')) {
+      authed(); await ensureMailPrefs();
+      await q('update users set email_optional=$2 where id=$1', [user.id, body.email_optional !== false]);
+      return json({ ok: true });
+    }
+    if (route('POST', '/admin/broadcast')) {
+      need('admin'); await ensureMailPrefs();
+      const title = String(body.title || '').trim(), text = String(body.text || '').trim();
+      const role = ['patient', 'doctor', 'pharmacy'].includes(body.role) ? body.role : null;
+      if (!title || !text || title.length > 120 || text.length > 1500) throw new HttpError(400, 'Titre (120 max) et message (1500 max) requis');
+      const users = await q(`select id, email, email_optional from users where status='active' and ($1::text is null or role=$1) limit 2000`, [role]);
+      if (!users.length) return json({ notified: 0, emailed: 0 });
+      await q('insert into notifications(user_id,title,body) select unnest($1::uuid[]), $2, $3', [users.map((u) => u.id), title, text]);
+      const targets = users.filter((u) => u.email_optional).slice(0, 500);
+      let emailed = 0;
+      for (let i = 0; i < targets.length; i += 100) {
+        emailed += await sendMailBatch(env, targets.slice(i, i + 100).map((u) => ({ to: u.email, subject: `DoktaNet - ${title}`, html: mailHtml(title, text, url.origin) })));
+      }
+      await audit('broadcast', 'user', role || 'all');
+      return json({ notified: users.length, emailed });
     }
 
     // ---------- Tâche planifiée : rappels de rendez-vous (appelée par GitHub Actions) ----------

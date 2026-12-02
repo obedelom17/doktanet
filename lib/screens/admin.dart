@@ -14,6 +14,7 @@ class AdminHome extends StatelessWidget {
         TabDef("Litiges", Icons.flag_outlined, _Reports()),
         TabDef("Statistiques", Icons.bar_chart_rounded, _Stats()),
         TabDef("Suivi", Icons.fact_check_outlined, _Follow()),
+        TabDef("Annonces", Icons.campaign_outlined, _Broadcast()),
         TabDef("Assistant", Icons.chat_bubble_outline_rounded, ChatPage(), narrow: true),
       ]);
 }
@@ -392,5 +393,67 @@ class _Audit extends StatelessWidget {
               ),
           ]),
         ),
+      );
+}
+
+
+/// Annonce envoyée à tous les comptes actifs (ou à un rôle) : notification dans l'app + email facultatif.
+class _Broadcast extends StatefulWidget {
+  const _Broadcast();
+  @override
+  State<_Broadcast> createState() => _BroadcastState();
+}
+
+class _BroadcastState extends State<_Broadcast> {
+  final title = TextEditingController();
+  final text = TextEditingController();
+  String role = 'all';
+
+  Future<void> _send() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(tr("Envoyer l'annonce ?")),
+        content: Text(tr("Elle sera envoyée immédiatement aux comptes actifs sélectionnés.")),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr("Annuler"))),
+          ElevatedButton(onPressed: () => Navigator.pop(d, true), child: Text(tr("Envoyer"))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await guard(context, () async {
+      final r = await Api.post('/admin/broadcast', {'role': role, 'title': title.text.trim(), 'text': text.text.trim()});
+      if (!mounted) return;
+      toast(context, tr("Annonce envoyée : {n} notifications, {e} emails", {'n': r['notified'], 'e': r['emailed']}));
+      title.clear();
+      text.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => pageWrap(
+        ListView(padding: const EdgeInsets.all(16), children: [
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              DropdownButtonFormField<String>(
+                value: role,
+                decoration: InputDecoration(labelText: tr("Destinataires")),
+                items: [
+                  DropdownMenuItem(value: 'all', child: Text(tr("Tous"))),
+                  DropdownMenuItem(value: 'patient', child: Text(tr("Patients"))),
+                  DropdownMenuItem(value: 'doctor', child: Text(tr("Médecins"))),
+                  DropdownMenuItem(value: 'pharmacy', child: Text(tr("Pharmacies"))),
+                ],
+                onChanged: (v) => setState(() => role = v ?? 'all'),
+              ),
+              const SizedBox(height: 12),
+              TextField(controller: title, maxLength: 120, decoration: InputDecoration(labelText: tr("Titre"))),
+              TextField(controller: text, maxLength: 1500, minLines: 4, maxLines: 8, decoration: InputDecoration(labelText: tr("Message"))),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(icon: const Icon(Icons.send_rounded), onPressed: _send, label: Text(tr("Envoyer"))),
+            ]),
+          ),
+        ]),
       );
 }

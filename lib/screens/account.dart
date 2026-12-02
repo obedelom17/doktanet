@@ -21,6 +21,13 @@ class _AccountPageState extends State<AccountPage> {
   final nw = TextEditingController();
   final reason = TextEditingController();
   String? secret;
+  bool mailOpt = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Api.get('/me/mail-prefs').then((r) { if (mounted) setState(() => mailOpt = r['email_optional'] != false); }).catchError((_) {});
+  }
 
   bool get enabled => session.user?['totp_enabled'] == true;
 
@@ -192,6 +199,19 @@ class _AccountPageState extends State<AccountPage> {
                   const SizedBox(height: 12),
                   PrimaryButton("Installer l'application", icon: Icons.download_rounded, onPressed: openInstallPrompt),
                 ]),
+              ),
+              sectionTitle("Notifications", icon: Icons.notifications_none_rounded),
+              AppCard(
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: mailOpt,
+                  title: Text(tr("Emails facultatifs")),
+                  subtitle: Text(tr("Nouveaux messages, avis et annonces. Les rappels et emails importants restent actifs.")),
+                  onChanged: (v) => guard(context, () async {
+                    await Api.put('/me/mail-prefs', {'email_optional': v});
+                    if (mounted) setState(() => mailOpt = v);
+                  }),
+                ),
               ),
               sectionTitle("Authentification à deux facteurs", icon: Icons.shield_outlined),
               AppCard(

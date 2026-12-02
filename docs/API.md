@@ -45,3 +45,6 @@ Authentification : `Authorization: Bearer JETON` (ou `?t=JETON` pour les pages o
 |---|---|
 | POST /chat avec `"stream": true` | Flux SSE : `data: {"conversation_id"}`, puis `{"t":"fragment"}` répétés, puis `{"done":true}` ou `{"error":"..."}`. Sans `stream` : JSON `{conversation_id, reply}` comme avant |
 | GET /prescriptions/:id/data | Données complètes (médecin, patient, signature, lien de vérification) pour générer le PDF dans l'application |
+
+| GET/PUT /me/mail-prefs | Emails facultatifs (messages, avis, annonces) : `{email_optional}` |
+| POST /admin/broadcast | Annonce admin `{role?: patient|doctor|pharmacy, title, text}` : notification + email (500 emails max par envoi) |

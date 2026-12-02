@@ -13,6 +13,10 @@ REQUIRE_2FA=0
 # Clé de chiffrement des messages et documents (AES-GCM). Générer : openssl rand -base64 32. NE JAMAIS la perdre ni la changer sans migration.
 DATA_KEY=changez-moi-chaine-aleatoire-longue
 # Emails (réinitialisation de mot de passe, notifications) via Resend : https://resend.com
+# --- Option A (gratuit, sans domaine) : relais Google Apps Script, voir docs/EMAIL_GRATUIT.md (~100 emails/jour)
+# MAIL_RELAY_URL=https://script.google.com/macros/s/XXXX/exec
+# MAIL_RELAY_SECRET=chaine-secrete-longue
+# --- Option B : Resend avec domaine vérifié
 # RESEND_API_KEY=re_xxx
 # MAIL_FROM=DoktaNet <no-reply@votre-domaine.tg>
 # Paiement réel SasPay (app.saspay.me > Développeur) : PAY_SANDBOX=0 + clé ci-dessous.
