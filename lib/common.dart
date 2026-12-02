@@ -1278,7 +1278,7 @@ Future<void> rescheduleAppointment(BuildContext c, {required String apptId, requ
   });
 }
 
-/// Paiement SasPay (page hébergée) : ouvre le checkout puis vérifie le statut toutes les 4 s.
+/// Paiement SasPay (page hébergée) : redirige vers le checkout ; le retour est vérifié par main.dart.
 Future<void> _paySaspay(BuildContext context, String path, dynamic amount, VoidCallback reload) async {
   final ok = await showDialog<bool>(
     context: context,
@@ -1292,73 +1292,17 @@ Future<void> _paySaspay(BuildContext context, String path, dynamic amount, VoidC
     ),
   );
   if (ok != true || !context.mounted) return;
-  String? ref;
   await guard(context, () async {
     final r = await Api.post(path, {});
-    ref = r['ref']?.toString();
     final url = r['checkout_url']?.toString();
     if (r['status'] == 'paid' || url == null) {
       if (context.mounted) toast(context, tr("Paiement confirmé"));
-      ref = null;
       return;
     }
-    await launchUrl(Uri.parse(url), webOnlyWindowName: '_blank');
+    // Même onglet : évite le blocage des pop-ups. Au retour (?pay=REF) l'application vérifie le paiement.
+    await launchUrl(Uri.parse(url), webOnlyWindowName: '_self');
   });
-  if (ref == null || !context.mounted) {
-    reload();
-    return;
-  }
-  final status = await showDialog<String>(
-    context: context,
-    barrierDismissible: false,
-    builder: (d) => _PayWait(ref!),
-  );
-  if (context.mounted) toast(context, status == 'paid' ? tr("Paiement confirmé") : status == 'unpaid' ? tr("Paiement non abouti") : tr("Paiement en attente de confirmation"));
-  reload();
-}
-
-class _PayWait extends StatefulWidget {
-  final String ref;
-  const _PayWait(this.ref);
-  @override
-  State<_PayWait> createState() => _PayWaitState();
-}
-
-class _PayWaitState extends State<_PayWait> {
-  Timer? _t;
-  int _n = 0;
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 4), (_) => _check());
-  }
-
-  Future<void> _check() async {
-    if (!mounted) return;
-    try {
-      final r = await Api.get('/payments/${widget.ref}/status');
-      final st = '${r['status']}';
-      if (st != 'pending' && mounted) { _t?.cancel(); Navigator.pop(context, st); return; }
-    } catch (_) {}
-    if (++_n >= 45 && mounted) { _t?.cancel(); Navigator.pop(context, 'pending'); }
-  }
-
-  @override
-  void dispose() { _t?.cancel(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(tr("Vérification du paiement")),
-        content: Row(children: [
-          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-          const SizedBox(width: 14),
-          Expanded(child: Text(tr("Terminez le paiement dans l'onglet SasPay. Cette fenêtre se ferme automatiquement."))),
-        ]),
-        actions: [
-          TextButton(onPressed: _check, child: Text(tr("J'ai payé"))),
-          TextButton(onPressed: () { _t?.cancel(); Navigator.pop(context, 'pending'); }, child: Text(tr("Fermer"))),
-        ],
-      );
+  if (context.mounted) reload();
 }
 
 /// Paiement mobile money (SasPay si configuré, sinon T-Money/Flooz direct) vers [path].

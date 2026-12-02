@@ -32,7 +32,9 @@ Sans ce bloc, le déploiement fonctionne normalement.
 | DATABASE_URL | Chaîne Neon |
 | JWT_SECRET | Chaîne aléatoire longue (signe aussi les ordonnances) |
 | GROQ_API_KEY, GROQ_MODEL | Assistant IA (défaut openai/gpt-oss-20b) |
-| PAY_SANDBOX | 1 = paiement simulé. 0 = brancher PayGate/KKiaPay |
+| PAY_SANDBOX | 1 = paiement simulé. 0 = paiement réel (SasPay si `SASPAY_API_KEY`, sinon PayGate) |
+| SASPAY_API_KEY | Clé secrète SasPay `sk_live_...` (portée PAYIN ou BOTH) |
+| SASPAY_WEBHOOK_SECRET | Secret de signature du webhook SasPay |
 | PAY_WEBHOOK_SECRET | Secret du webhook de paiement |
 | COMMISSION_PCT | Commission affichée dans les statistiques |
 | REQUIRE_2FA | 1 = 2FA obligatoire pour médecins et admin |

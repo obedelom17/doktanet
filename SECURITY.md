@@ -24,11 +24,12 @@
 - Documents : l'en-tête du fichier (PDF, PNG, JPEG, WebP) est vérifié côté serveur, pas seulement l'extension.
 
 ## Tests
-`npm test` : 13 tests unitaires (JWT falsifié, TOTP RFC 6238, chiffrement, validations) + 27 tests d'intégration contre un vrai Postgres en mémoire (PGlite) + 5 tests du service worker : limitation de débit, double réservation, reprogrammation, paiements simulés PayGate, webhook forgé, remboursement, avis, chiffrement en base, accès aux documents, rappels, réinitialisation, révocation de sessions, export et suppression, flux SSE du chat (alerte urgence, outils, erreur, repli), PDF et faux types de fichiers, données d'ordonnance.
+`npm test` : 13 tests unitaires (JWT falsifié, TOTP RFC 6238, chiffrement, validations) + 27 tests d'intégration contre un vrai Postgres en mémoire (PGlite) + 5 tests du service worker : limitation de débit, double réservation, reprogrammation, paiements simulés, SasPay (session, statut, webhook signé), PayGate, webhook forgé, remboursement, avis, chiffrement en base, accès aux documents, rappels, réinitialisation, révocation de sessions, export et suppression, flux SSE du chat (alerte urgence, outils, erreur, repli), PDF et faux types de fichiers, données d'ordonnance.
 
 ## Limites connues (à dire honnêtement à un jury)
 - Les jetons passent aussi en paramètre d'URL pour ouvrir ordonnances et documents dans un nouvel onglet (`?t=`) : ils peuvent apparaître dans l'historique du navigateur. Amélioration possible : jeton à usage unique de courte durée.
 - Jeton de session stocké dans le stockage local du navigateur (pas de cookie HttpOnly). Un XSS donnerait accès à la session ; Flutter Web n'insère pas de HTML non maîtrisé, mais c'est le compromis de l'architecture actuelle.
 - La limitation de débit s'appuie sur l'adresse IP fournie par Cloudflare ; l'email, lui, est limité indépendamment.
 - Le chiffrement applicatif ne couvre pas les notes de consultation ni le profil médical (allergies, antécédents) : à étendre si nécessaire.
-- Intégration PayGate non testée contre le service réel (voir docs/INSTALLATION.md).
+- Intégration SasPay et PayGate non testées contre les services réels (voir docs/INSTALLATION.md) : tester avec un petit montant avant mise en production.
+- Un paiement SasPay dont le webhook se perd est rattrapé par le suivi du patient (`GET /payments/:ref/status`) ; un webhook sans paiement correspondant est journalisé (`payment_orphan`).

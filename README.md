@@ -52,7 +52,7 @@ Triage : niveau d'urgence, pistes (hypothèses), jamais de diagnostic ni de dose
 
 ## Version 2 (sécurité, paiements, RGPD)
 - **Sécurité** : limitation des tentatives de connexion, sessions révocables, mot de passe oublié par email, webhook de paiement authentifié, chiffrement AES-GCM des messages et documents. Détail et limites : `SECURITY.md`.
-- **Rendez-vous** : paiement de la consultation (T-Money/Flooz), reprogrammation, remboursement à l'annulation, avis et notes des médecins, rappels 24 h avant.
+- **Rendez-vous** : paiement de la consultation (SasPay : T-Money, Flooz, carte), reprogrammation, remboursement à l'annulation, avis et notes des médecins, rappels 24 h avant.
 - **Documents** : le patient dépose ses résultats, ses médecins les consultent (journalisé).
 - **Notifications** : cloche dans la barre du haut, emails via Resend.
 - **RGPD** : export JSON, suppression/anonymisation de compte, pages `web/privacy.html` et `web/terms.html`, consentement versionné.

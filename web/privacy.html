@@ -22,7 +22,7 @@ footer{color:var(--muted);font-size:13px;margin-top:30px}
 <tr><td>Compte</td><td>Nom, email, téléphone, mot de passe (haché), rôle</td><td>Créer et sécuriser votre compte</td></tr>
 <tr><td>Santé (patients)</td><td>Date de naissance, allergies, antécédents, documents d'analyses, notes de consultation, ordonnances</td><td>Téléconsultation et suivi par le médecin que vous consultez</td></tr>
 <tr><td>Rendez-vous et échanges</td><td>Créneaux, messages avec le médecin, statut de paiement</td><td>Organiser et réaliser la consultation</td></tr>
-<tr><td>Paiement</td><td>Montant, opérateur, numéro mobile money transmis à l'opérateur</td><td>Régler consultations et commandes. Le numéro n'est pas conservé par DoktaNet.</td></tr>
+<tr><td>Paiement</td><td>Montant, référence de paiement ; les numéros mobile money et données de carte sont saisis sur la page du prestataire SasPay</td><td>Régler consultations et commandes. Le numéro n'est pas conservé par DoktaNet.</td></tr>
 <tr><td>Assistant IA</td><td>Vos questions et les réponses</td><td>Orientation générale. Aucun diagnostic.</td></tr>
 <tr><td>Sécurité</td><td>Journal d'activité (connexions, accès aux dossiers), adresse IP pour limiter les tentatives</td><td>Détecter les abus, prouver qui a consulté quoi</td></tr></table>
 
@@ -33,7 +33,7 @@ footer{color:var(--muted);font-size:13px;margin-top:30px}
 <ul><li><b>Votre médecin</b> : uniquement s'il a un rendez-vous non annulé avec vous (dossier, documents). Chaque consultation de dossier ou de document est journalisée.</li>
 <li><b>La pharmacie</b> choisie : l'ordonnance de la commande.</li>
 <li><b>L'équipe d'administration</b> : validation des comptes, litiges, remboursements. Pas d'accès à vos messages ni à vos documents.</li>
-<li><b>Prestataires techniques (sous-traitants)</b> : Cloudflare (hébergement), Neon (base de données), Groq (assistant IA : seules vos questions et les informations nécessaires à la réponse sont envoyées), Jitsi ou Daily (visioconférence), PayGate (paiement mobile money), Resend (emails de notification et de réinitialisation).</li></ul>
+<li><b>Prestataires techniques (sous-traitants)</b> : SasPay (paiement), Cloudflare (hébergement), Neon (base de données), Groq (assistant IA : seules vos questions et les informations nécessaires à la réponse sont envoyées), Jitsi ou Daily (visioconférence), PayGate (paiement mobile money), Resend (emails de notification et de réinitialisation).</li></ul>
 <p>Certains prestataires sont situés hors du Togo : vos données peuvent être transférées vers ces pays dans le cadre de ces services.</p>
 
 <h2>5. Combien de temps ?</h2>

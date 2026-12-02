@@ -72,6 +72,9 @@ async function saspayCall(env, method, path, payload) {
   try { j = await r.json(); } catch { j = null; }
   return { ok: r.ok && j && j.success !== false, status: r.status, j };
 }
+async function saspayCancel(env, sessionId) {
+  try { await saspayCall(env, 'POST', `/checkout-sessions/${encodeURIComponent(sessionId)}/cancel/`, {}); } catch { /* best effort */ }
+}
 async function saspayCreate(env, { ref, amount, description, origin, kind }) {
   const { ok, j } = await saspayCall(env, 'POST', '/checkout-sessions/', {
     amount: Number(amount).toFixed(2),
@@ -549,6 +552,7 @@ export async function onRequest({ request, env }) {
       if (type === 'transaction.success' && ref) {
         const [row] = await q(`select pay_session_id, amount::numeric a from appointments where payment_ref=$1
           union all select pay_session_id, total::numeric from orders where payment_ref=$1`, [ref]);
+        if (!row) await auditSys(null, 'payment_orphan', 'payment', ref);
         if (row && row.pay_session_id) {
           const outcome = await saspayVerify(env, row.pay_session_id, row.a);
           if (outcome === 'mismatch') await auditSys(null, 'payment_amount_mismatch', 'payment', ref);
@@ -699,6 +703,7 @@ export async function onRequest({ request, env }) {
     }
     if ((p = route('POST', '/appointments/:id/pay'))) {
       need('patient');
+      await ensurePaySession();
       const [a] = await q('select * from appointments where id=$1 and patient_id=$2', [p.id, user.id]);
       if (!a) throw new HttpError(404, 'Introuvable');
       if (a.status === 'cancelled') throw new HttpError(400, 'Rendez-vous annulé');
@@ -708,7 +713,7 @@ export async function onRequest({ request, env }) {
       const amount = a.amount ?? df.fee;
       const ref = crypto.randomUUID();
       if (saspayOn(env)) {
-        await ensurePaySession();
+        if (a.pay_session_id && a.payment_status === 'pending') await saspayCancel(env, a.pay_session_id);
         const sp = await saspayCreate(env, { ref, amount, description: 'Consultation DoktaNet', origin: url.origin, kind: 'appointment' });
         await q(`update appointments set payment_status='pending', payment_ref=$2, amount=$3, pay_session_id=$4 where id=$1`, [a.id, ref, amount, sp.sessionId]);
         await audit('appointment_pay', 'appointment', a.id);
@@ -867,13 +872,14 @@ export async function onRequest({ request, env }) {
     }
     if ((p = route('POST', '/orders/:id/pay'))) {
       need('patient');
+      await ensurePaySession();
       const [o] = await q('select * from orders where id=$1 and patient_id=$2', [p.id, user.id]);
       if (!o) throw new HttpError(404, 'Introuvable');
       if (o.payment_status === 'paid') throw new HttpError(400, 'Déjà payé');
       if (!saspayOn(env) && !/^\+?\d{8,15}$/.test(String(body.phone || '').replace(/\s/g, ''))) throw new HttpError(400, 'Numéro invalide');
       const ref = crypto.randomUUID();
       if (saspayOn(env)) {
-        await ensurePaySession();
+        if (o.pay_session_id && o.payment_status === 'pending') await saspayCancel(env, o.pay_session_id);
         const sp = await saspayCreate(env, { ref, amount: o.total, description: 'Commande pharmacie DoktaNet', origin: url.origin, kind: 'order' });
         await q(`update orders set payment_status='pending', payment_ref=$2, pay_session_id=$3 where id=$1`, [o.id, ref, sp.sessionId]);
         await audit('order_pay', 'order', o.id);

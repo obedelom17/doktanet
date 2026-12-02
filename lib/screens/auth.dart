@@ -125,7 +125,7 @@ class _AuthScreenState extends State<AuthScreen> {
       [Icons.description_rounded, "Ordonnance numérique signée par le médecin"],
       [Icons.local_pharmacy_rounded, "Pharmacies partenaires près de chez vous"],
       [Icons.chat_bubble_rounded, "Assistant IA pour vous orienter"],
-      [Icons.phone_android_rounded, "Paiement par T-Money et Flooz"],
+      [Icons.phone_android_rounded, "Paiement sécurisé : mobile money et carte"],
     ];
     return Column(
       crossAxisAlignment: compact ? CrossAxisAlignment.center : CrossAxisAlignment.start,

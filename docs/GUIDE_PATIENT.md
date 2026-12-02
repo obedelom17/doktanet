@@ -2,7 +2,7 @@
 1. **Compte** : créer un compte (consentement obligatoire, textes liés sous la case). Compléter le profil (allergies, antécédents). Mot de passe oublié : lien sur l'écran de connexion, un email vous envoie un lien valable 1 heure.
 2. **Trouver un médecin** : onglet Médecins. Recherche par nom, spécialité ou ville. La note moyenne (étoiles) s'affiche ; touchez-la pour lire les avis.
 3. **Réserver** : choisir une date et un créneau, confirmer. Le tarif est figé à la réservation.
-4. **Payer la consultation** : bouton « Payer la consultation » sur la carte du rendez-vous (T-Money ou Flooz). L'état du paiement s'affiche sur la carte. Certaines installations exigent le paiement avant d'entrer en consultation.
+4. **Payer la consultation** : bouton « Payer la consultation » sur la carte du rendez-vous (mobile money T-Money / Flooz ou carte, via la page sécurisée SasPay). L'état du paiement s'affiche sur la carte. Certaines installations exigent le paiement avant d'entrer en consultation.
 5. **Reprogrammer** : bouton « Reprogrammer » (jusqu'à 2 h avant, 2 fois maximum) : choisir un jour puis un créneau libre. Le médecin est prévenu.
 6. **Annuler** : si la consultation était payée, un remboursement est traité par l'administration (état « Remboursement dû » puis « Remboursé »).
 7. **Rappels** : vous recevez une notification (cloche en haut) et un email environ 24 h avant le rendez-vous.

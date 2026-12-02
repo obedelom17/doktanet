@@ -16,7 +16,7 @@ Authentification : `Authorization: Bearer JETON` (ou `?t=JETON` pour les pages o
 |---|---|
 | POST /appointments | Réserver (montant figé) |
 | POST /appointments/:id/reschedule | Reprogrammer `{starts_at}` (patient : 2 h avant, 2 fois max) |
-| POST /appointments/:id/pay | Payer la consultation `{phone, provider}` |
+| POST /appointments/:id/pay | Payer la consultation. Avec SasPay : renvoie `{ref, status:'pending', checkout_url}` (corps vide). Sinon `{phone, provider}` |
 | POST /appointments/:id/status | Annuler / terminer (annulation payée => `refund_due`) |
 | POST /appointments/:id/review | Noter `{rating 1-5, comment}` (consultation terminée) |
 | GET /doctors/:id/reviews | Avis d'un médecin |
@@ -32,6 +32,9 @@ Authentification : `Authorization: Bearer JETON` (ou `?t=JETON` pour les pages o
 ## Paiement et administration
 | Route | Rôle |
 |---|---|
+| GET /payments/config | `{saspay: bool}` : SasPay actif ou non |
+| GET /payments/:ref/status | Statut d'un paiement (patient propriétaire) ; revérifie auprès de SasPay |
+| POST /payments/saspay/webhook | Webhook SasPay : signature HMAC `X-Webhook-Signature`, statut revérifié |
 | POST /payments/webhook | `x-webhook-secret` ou confirmation PayGate ; montant vérifié |
 | GET /admin/refunds, POST /admin/refunds/:id/done | Remboursements |
 | GET /admin/audit | Journal d'audit |

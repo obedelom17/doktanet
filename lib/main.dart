@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'api.dart';
 import 'common.dart';
 import 'i18n.dart';
 import 'screens/account.dart';
@@ -20,6 +21,8 @@ class DoktaNetApp extends StatefulWidget {
 }
 
 class _DoktaNetAppState extends State<DoktaNetApp> {
+  final _msg = GlobalKey<ScaffoldMessengerState>();
+  String? _payRef = Uri.base.queryParameters['pay'];
   @override
   void initState() {
     super.initState();
@@ -27,12 +30,27 @@ class _DoktaNetAppState extends State<DoktaNetApp> {
     l10n.load().then((_) {
       if (mounted) setState(() {});
     });
+    session.addListener(_checkPayReturn);
     session.init();
+  }
+
+  /// Retour de la page SasPay (?pay=REF) : vérifie le paiement et prévient le patient.
+  Future<void> _checkPayReturn() async {
+    final ref = _payRef;
+    if (ref == null || session.user == null) return;
+    _payRef = null;
+    try {
+      final r = await Api.get('/payments/${Uri.encodeComponent(ref)}/status');
+      final st = '${r['status']}';
+      final text = st == 'paid' ? tr("Paiement confirmé") : st == 'pending' ? tr("Paiement en attente de confirmation") : tr("Paiement non abouti");
+      _msg.currentState?.showSnackBar(SnackBar(content: Text(text)));
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     l10n.removeListener(_onLang);
+    session.removeListener(_checkPayReturn);
     super.dispose();
   }
 
@@ -52,6 +70,7 @@ class _DoktaNetAppState extends State<DoktaNetApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'DoktaNet',
+        scaffoldMessengerKey: _msg,
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: Locale(l10n.lang),
